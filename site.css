@@ -682,3 +682,6 @@ tr.nolink{cursor:default}
 @media (max-width:560px){.evrow{grid-template-columns:1fr;gap:4px;padding-right:46px}.evrow .cnt{text-align:left}.evrow .evedit{position:absolute;right:10px;top:9px}.mini a{grid-template-columns:1fr;gap:2px}}
 /* разбор заявок: незнакомый номер в заявке (куратор 27.11.2026) */
 .badge.bx.ibx-chk{color:var(--gb-ink);border-color:currentColor}
+/* curator only: events whose selections visitors do not see yet (07.12.2026) */
+.heldtag{font-weight:600;color:var(--gb-ink)}
+.locnote.heldnote{border-color:var(--gb-ink)}
