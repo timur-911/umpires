@@ -2645,12 +2645,18 @@ function wireStreams(){
   MINE=[];
   if(CAP.uid) mineSub=CAP.db.collection("inbox/"+CAP.uid+"/items").onSnapshot(s=>{MINE=s.docs.map(d=>({id:d.id,...d.data()}));refresh();},()=>{});
 }
-async function syncSession(){
+/* Switch the curator flag and reload at most once per tab for each target state: a check that fails
+   while the session is still being restored must not make the page reload again and again. */
+const selFlip=on=>{try{const had=localStorage.getItem(SEL_ALL_KEY)==="1",want=on?"on":"off";
+  if(on===had||sessionStorage.getItem("umpires_sel_rl")===want)return;
+  sessionStorage.setItem("umpires_sel_rl",want);
+  if(on)localStorage.setItem(SEL_ALL_KEY,"1");else localStorage.removeItem(SEL_ALL_KEY);
+  location.reload();}catch(_){}};
+async function syncSession(ev){
   CAP.uid=await CAP.user.id();
   CAP.admin=CAP.uid?await CAP.user.canEdit():false;
-  try{const had=localStorage.getItem(SEL_ALL_KEY)==="1";
-    if(CAP.admin&&!had){localStorage.setItem(SEL_ALL_KEY,"1");location.reload();}
-    else if(!CAP.admin&&had){localStorage.removeItem(SEL_ALL_KEY);location.reload();}}catch(_){}
+  /* on: only a confirmed editor; off: only an explicit sign-out */
+  if(CAP.admin)selFlip(true);else if(ev==="SIGNED_OUT")selFlip(false);
   if(CAP.admin){try{const s=localStorage.getItem("umpires_lang");if(s==="en"||s==="ru")LANG=s;}catch(_){}}else LANG="en";
 }
 (async()=>{
@@ -2661,7 +2667,7 @@ async function syncSession(){
   try{await syncSession();}catch(_){}
   CAP.ready=true;
   wireStreams();
-  SB.auth.onAuthStateChange(async()=>{try{await syncSession();}catch(_){}wireStreams();authBtn();chrome(curRoute);refresh();});
+  SB.auth.onAuthStateChange(async ev=>{try{await syncSession(ev);}catch(_){}wireStreams();authBtn();chrome(curRoute);refresh();});
   authBtn();chrome(curRoute);refresh();
 })();
 const evMatch=(x,e)=>x.ev===e.name; /* by name: event indices shift when new selections arrive */
