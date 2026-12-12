@@ -3,7 +3,10 @@
 // отдаёт их модели Claude и возвращает строки «кто, откуда, номер, роль, даты».
 // В базу ничего не пишет: строки показываются модератору, он их сверяет и одобряет,
 // а внесение делает public.apply_submission().
-// Секрет ANTHROPIC_API_KEY задаёт владелец в Supabase → Edge Functions → Secrets.
+// Доступ к Claude API — через Workload Identity Federation (12.12.2026): токен входа модератора
+// (Supabase Auth, ES256) обменивается в Anthropic на короткоживущий токен сервисного аккаунта.
+// Правило в Claude Console пропускает только sub модератора. Ключ API не нужен; если секрет
+// ANTHROPIC_API_KEY всё же задан, используется он.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -16,6 +19,24 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
 
 const MODEL = Deno.env.get("PARSE_MODEL") || "claude-sonnet-5-5";
+const WIF = {
+  federation_rule_id: Deno.env.get("ANTHROPIC_FEDERATION_RULE_ID") || "fdrl_01CvNsqPbqfmmZHE3JXEA2R2",
+  organization_id: Deno.env.get("ANTHROPIC_ORGANIZATION_ID") || "f3ffe32c-3a75-41ef-8baf-779e8d0fef23",
+  service_account_id: Deno.env.get("ANTHROPIC_SERVICE_ACCOUNT_ID") || "svac_01MeyoaQ4Sv3PTTUZVjzcnst",
+};
+// Обмен токена входа модератора на токен Anthropic (RFC 7523 jwt-bearer).
+async function anthropicAuth(userJwt: string): Promise<Record<string, string>> {
+  const key = Deno.env.get("ANTHROPIC_API_KEY");
+  if (key) return { "x-api-key": key };
+  const r = await fetch("https://api.anthropic.com/v1/oauth/token", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion: userJwt, ...WIF }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.access_token) throw new Error(`token exchange ${r.status}: ${JSON.stringify(j).slice(0, 600)}`);
+  return { authorization: `Bearer ${j.access_token}` };
+}
 const MAX_BYTES = 20 * 1024 * 1024;
 const ROLES = ["Umpire", "Referee", "Deputy Referee", "Assistant Referee", "Technical Delegate",
   "Assistant Technical Delegate", "Competition Manager", "Assistant Competition Manager", "Jury Member",
@@ -73,11 +94,21 @@ Deno.serve(async (req) => {
   const { data: isEd, error: edErr } = await asUser.rpc("is_editor");
   if (edErr || !isEd) return json({ error: "forbidden" }, 403);
 
-  const key = Deno.env.get("ANTHROPIC_API_KEY");
-  if (!key) return json({ error: "no_key" }, 500);
-
-  let id = "";
-  try { id = (await req.json()).id; } catch (_) { /* empty */ }
+  const userJwt = auth.replace(/^Bearer\s+/i, "");
+  let body: { id?: string; ping?: boolean } = {};
+  try { body = await req.json(); } catch (_) { /* empty */ }
+  let authHdr: Record<string, string>;
+  try { authHdr = await anthropicAuth(userJwt); } catch (e) {
+    // для разбора отказа — несекретные поля токена (заголовок и утверждения без подписи)
+    let claims: unknown = null;
+    try {
+      const [h, p] = userJwt.split(".").slice(0, 2).map((x) => JSON.parse(atob(x.replace(/-/g, "+").replace(/_/g, "/"))));
+      claims = { alg: h.alg, kid: h.kid, iss: p.iss, sub: p.sub, aud: p.aud, role: p.role, iat: p.iat, exp: p.exp, life: p.exp - p.iat, jti: p.jti ?? null, now: Math.floor(Date.now() / 1000) };
+    } catch (_) { /* empty */ }
+    return json({ error: "auth", detail: String((e as Error).message), claims }, 502);
+  }
+  if (body.ping) return json({ ok: true, via: authHdr["x-api-key"] ? "api_key" : "federation" });
+  const id = body.id || "";
   if (!id) return json({ error: "no_id" }, 400);
   const admin = createClient(url, service);
   const { data: sub, error: sErr } = await admin.from("submissions").select("data").eq("id", id).single();
@@ -123,7 +154,7 @@ Deno.serve(async (req) => {
 
   const r = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
-    headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    headers: { ...authHdr, "anthropic-version": "2023-06-01", "content-type": "application/json" },
     body: JSON.stringify({
       model: MODEL, max_tokens: 8000, tools: [TOOL], tool_choice: { type: "tool", name: "officials" },
       messages: [{ role: "user", content }],
