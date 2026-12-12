@@ -148,7 +148,7 @@ Deno.serve(async (req) => {
     "Keep names exactly as printed, in Latin script; split family name and given name (family names are often in CAPITALS).",
     "Association: the 3-letter ITTF code; if the document gives a country name, convert it; leave empty if unknown.",
     "Dates only if the document states who worked on which days; otherwise leave from/to empty.",
-    "Do not guess numbers. Call the officials tool once.",
+    "Do not guess numbers. You must answer by calling the officials tool exactly once, with all rows; do not answer in plain text.",
   ].filter(Boolean).join("\n");
   content.push({ type: "text", text: ask });
 
@@ -156,13 +156,17 @@ Deno.serve(async (req) => {
     method: "POST",
     headers: { ...authHdr, "anthropic-version": "2023-06-01", "content-type": "application/json" },
     body: JSON.stringify({
-      model: MODEL, max_tokens: 8000, tools: [TOOL], tool_choice: { type: "tool", name: "officials" },
+      // tool_choice "tool"/"any" эта модель не принимает (12.12.2026) — "auto" и прямая просьба вызвать инструмент
+      model: MODEL, max_tokens: 16000, tools: [TOOL], tool_choice: { type: "auto" },
       messages: [{ role: "user", content }],
     }),
   });
   const out = await r.json();
   if (!r.ok) return json({ error: "model", status: r.status, detail: out?.error?.message || "" }, 502);
   const use = (out.content || []).find((c: { type: string }) => c.type === "tool_use");
-  if (!use) return json({ error: "no_rows" }, 502);
+  if (!use) {
+    const txt = (out.content || []).filter((c: { type: string }) => c.type === "text").map((c: { text: string }) => c.text).join("\n");
+    return json({ error: "no_rows", detail: txt.slice(0, 500), stop: out.stop_reason }, 502);
+  }
   return json({ rows: use.input.rows || [], comment: use.input.comment || "", model: out.model || MODEL });
 });
