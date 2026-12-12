@@ -145,7 +145,7 @@ function routeKeys() {
   add("home");
   ROUTES.SECTIONS.forEach(k => { if (ROUTES.live(k)) add(k); });
   if (live.country) COUNTRIES.forEach(c => add(c.slug));
-  if (live.event) EVENTS.forEach(e => add("e" + e.i));
+  if (live.event) EVENTS.forEach(e => { if (!e.gone) add("e" + e.i); }); /* скрытые турниры (EV.hid) — только у куратора */
   if (live.person) {
     OFF.forEach(o => add("u" + o.iu));
     /* Запись без номера, за которой стоит известный номер IU, своей страницы не
