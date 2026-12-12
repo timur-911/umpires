@@ -685,3 +685,20 @@ tr.nolink{cursor:default}
 /* curator only: events whose selections visitors do not see yet (07.12.2026) */
 .heldtag{font-weight:600;color:var(--gb-ink)}
 .locnote.heldnote{border-color:var(--gb-ink)}
+
+/* Разбор заявок: строки «что внести» (12.12.2026) */
+.ibx-ed{margin-top:14px;padding-top:12px;border-top:1px dashed var(--line)}
+.ibx-ed h4{margin:0;font-size:14px}
+.ibx-ed .tblwrap{overflow-x:auto;max-width:100%}
+.ibx-tbl{border-collapse:collapse;font-size:13px;width:100%}
+.ibx-tbl select[data-f=role]{max-width:160px}
+.ibx-tbl th{text-align:left;font-weight:600;padding:4px 6px;color:var(--muted);white-space:nowrap}
+.ibx-tbl td{padding:3px 4px;vertical-align:middle}
+.ibx-tbl input:not([type=checkbox]),.ibx-tbl select{font:inherit;font-size:13px;padding:3px 5px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:inherit}
+.ibx-tbl tr.off td:not(:first-child){opacity:.45}
+.ibx-hint{font-size:12px;min-width:120px}
+.ibx-new{color:var(--gb-ink)}
+.ibx-bad{color:#c0392b}
+.ibx-res{margin:6px 0 10px;padding-left:18px;font-size:13px}
+.ibx-msg{margin:8px 0 0;font-size:13px}
+.linkbtn{background:none;border:0;padding:0;color:var(--link,inherit);text-decoration:underline dashed;text-underline-offset:3px;cursor:pointer;font:inherit}
